@@ -1,0 +1,22 @@
+.DS_Store
+
+# Local credentials
+.env
+secrets.toml
+
+# Local notes
+LOCAL_SETUP.md
+CLEANUP_REVIEW.md
+
+__pycache__/
+
+
+# Datasets
+*.csv
+
+# Logs
+*.log
+
+# ML models
+*.safetensors
+*.pkl

@@ -1,0 +1,114 @@
+# ATS Resume Scorer
+
+A web app that scores resumes using a configurable rubric and compares them with job descriptions. Built with FastAPI + Streamlit, using Groq for structured information extraction, spaCy and Sentence Transformers for NLP, and Python rules for actionable feedback.
+
+## What it does
+
+1. Upload a resume (PDF / DOCX) and optionally paste a job description.
+2. The backend parses the resume, extracts skills and experience, and compares them to the JD using semantic similarity.
+3. You get a rubric score, a category breakdown (formatting, keywords, content, skill evidence, ATS compatibility), and rule-based suggestions. The score does not predict an employer's screening decision.
+4. Past analyses are saved to your account so you can revisit them.
+
+## Tech stack
+
+- **Frontend:** Streamlit
+- **Backend:** FastAPI (Python)
+- **NLP:** spaCy (`en_core_web_md`), Sentence Transformers (`all-MiniLM-L6-v2`)
+- **LLM:** Groq API (`openai/gpt-oss-20b` by default; override with `GROQ_MODEL`)
+- **Auth + Database:** Supabase (email/password and Google OAuth)
+- **PDF report export:** WeasyPrint + Jinja2
+
+## Project structure
+
+```
+ATS_SCORER/
+├── backend/              FastAPI app, NLP services, API routes
+├── frontend/             Streamlit app, views, components
+├── jupyter notebooks/    Research and dataset prep (not used at runtime)
+├── requirements.txt      Combined backend + frontend dependencies
+└── .env.example          Template for environment variables
+```
+
+## Setup
+
+### 1. Clone and create a virtual environment
+
+```bash
+git clone <repo-url>
+cd ATS_SCORER
+python -m venv venv
+source venv/bin/activate         # Windows: venv\Scripts\activate
+```
+
+### 2. Install dependencies
+
+```bash
+pip install -r requirements.txt
+python -m spacy download en_core_web_md
+```
+
+WeasyPrint needs system libraries on Linux:
+
+```bash
+# Fedora
+sudo dnf install -y cairo pango gdk-pixbuf2 libffi
+
+# Debian / Ubuntu
+sudo apt install -y libcairo2 libpango-1.0-0 libpangoft2-1.0-0 libffi-dev
+```
+
+### 3. Configure environment variables
+
+Copy the template and fill in your keys:
+
+```bash
+cp .env.example .env
+```
+
+You need:
+
+- A **Supabase** project — obtain its URL, a backend secret key (`SUPABASE_KEY`), and a frontend publishable key (`SUPABASE_ANON_KEY`) from its API settings.
+- A **Groq** API key from [console.groq.com](https://console.groq.com).
+- A Supabase `public.analyses` table with the fields used in `backend/database/supabase_db.py`.
+- (Optional) Google OAuth set up in the Supabase dashboard if you want Google sign-in.
+
+Google sign-in is hidden by default. After configuring its provider and redirect URL in Supabase, set `ENABLE_GOOGLE_AUTH=true` to display it.
+
+Both applications read the project-root `.env`. `SUPABASE_ANON_KEY` accepts a publishable key (or legacy anon key); `SUPABASE_KEY` accepts a backend secret key (or legacy service-role key). `SUPABASE_JWT_SECRET` is only needed for HS256 access tokens; ES256/RS256 tokens are verified against Supabase's public JWKS. Streamlit secrets are also supported as an alternative to environment variables.
+
+### 4. Run the backend
+
+From the project root:
+
+```bash
+uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+The API is now at `http://localhost:8000`.
+
+### 5. Run the frontend
+
+In a new terminal (with the venv activated):
+
+```bash
+streamlit run frontend/streamlit_app.py
+```
+
+The app opens at `http://localhost:8501`.
+
+## Notes for students
+
+- **Never commit `.env` or `secrets.toml`** — they hold API keys. Both are in `.gitignore`; check before you push.
+- The first run downloads the Sentence Transformer model (~80 MB). It's cached afterwards.
+- A working Groq key and available model are required for analysis. Resume/JD text is sent to Groq; results are saved to Supabase.
+- Component maxima are 20/25/25/15/15. Their sum forms the base score, followed by skill-evidence bonuses and missing-JD-keyword penalties, capped at 100.
+- Grammar and spelling are not checked. The content component uses action verbs and numeric achievements; no perfect-grammar bonus is awarded for an unavailable checker. Location privacy is not assessed and formatting is inferred from extracted text, not visual layout.
+- `jupyter notebooks/` contains separate experiments; the fine-tuned model is not automatically used by the application.
+
+## Regression checks
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+On Windows, PDF export also requires Pango DLLs (see [WeasyPrint's Windows installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)). File-type detection requires libmagic DLLs; `python-magic-bin` provides them for Windows. The workspace's `LOCAL_SETUP.md` records the installed local runtime and startup commands.
