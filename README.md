@@ -28,15 +28,14 @@ ai-resume-ats/
 ├── Dockerfile            Render backend image, Linux libraries and NLP models
 ├── render.yaml           Render backend Blueprint
 ├── .streamlit/           Cloud config and frontend secrets example
-├── DEPLOYMENT.md         Render + Streamlit deployment instructions
-├── requirements.txt      Combined local development dependencies
-└── .env.example          Template for environment variables
+└── requirements.txt      Combined local development dependencies
 ```
 
 ## Setup
 
-For hosting, follow **[DEPLOYMENT.md](DEPLOYMENT.md)**: deploy the FastAPI backend
-on Render using Docker and the frontend on Streamlit Community Cloud. Each has
+For hosting, deploy the FastAPI backend on Render using the `render.yaml`
+Blueprint and the frontend on Streamlit Community Cloud with the entrypoint
+`frontend/streamlit_app.py` and Python 3.13. Each has
 its own dependency file and environment settings. The Render Blueprint defaults
 to a paid 2 GB instance for the NLP models; review the plan before deploying.
 
@@ -67,11 +66,10 @@ sudo apt install -y libmagic1 libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subse
 
 ### 3. Configure environment variables
 
-Copy the template and fill in your keys:
-
-```bash
-cp .env.example .env
-```
+For local development, create a `.env` file in the project root and add your
+credentials below, plus `BACKEND_URL=http://localhost:8000`. For hosting, set
+backend environment variables in Render and frontend settings in Streamlit's
+Secrets editor using [`.streamlit/secrets.toml.example`](.streamlit/secrets.toml.example).
 
 You need:
 
