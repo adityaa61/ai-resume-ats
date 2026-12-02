@@ -1,7 +1,12 @@
-from typing import List, Dict
+from __future__ import annotations
+
+from typing import List, Dict, TYPE_CHECKING
 import numpy as np
-import spacy
-from sentence_transformers import SentenceTransformer
+
+from backend.services.embeddings import SentenceEmbedder
+
+if TYPE_CHECKING:
+    import spacy
 
 from backend.utils.matching import fuzzy_match_keywords, normalize_skill
 from backend.core.config import JD_KEYWORD_WEIGHT, JD_SEMANTIC_WEIGHT
@@ -9,7 +14,7 @@ from rapidfuzz import fuzz
 
 
 def calculate_semantic_similarity(
-    resume_text: str, jd_text: str, embedder: SentenceTransformer
+    resume_text: str, jd_text: str, embedder: SentenceEmbedder
 ) -> float:
     resume_emb = embedder.encode(resume_text[:5000], convert_to_tensor=False)
     jd_emb     = embedder.encode(jd_text[:5000], convert_to_tensor=False)
@@ -38,17 +43,19 @@ def identify_missing_keywords(
 def analyze_skills_gap(
     resume_skills: List[str], jd_text: str, nlp: spacy.Language
 ) -> List[str]:
-    doc       = nlp(jd_text[:5000])
     jd_skills = set()
+    # Only plain strings leave the memory zone. Release new vocabulary/cache
+    # entries between requests instead of retaining every user's JD forever.
+    with nlp.memory_zone():
+        doc = nlp(jd_text[:5000])
+        for ent in doc.ents:
+            if ent.label_ in ['PRODUCT', 'ORG', 'LANGUAGE']:
+                jd_skills.add(ent.text.lower())
 
-    for ent in doc.ents:
-        if ent.label_ in ['PRODUCT', 'ORG', 'LANGUAGE']:
-            jd_skills.add(ent.text.lower())
-
-    for chunk in doc.noun_chunks:
-        ct = chunk.text.lower().strip()
-        if 1 <= len(ct.split()) <= 4:
-            jd_skills.add(ct)
+        for chunk in doc.noun_chunks:
+            ct = chunk.text.lower().strip()
+            if 1 <= len(ct.split()) <= 4:
+                jd_skills.add(ct)
 
     # Normalize resume skills for comparison
     resume_normalized = {normalize_skill(s) for s in resume_skills}
@@ -92,7 +99,7 @@ def compare_resume_with_jd(
     resume_skills: List[str],
     jd_text: str,
     jd_keywords: List[str],
-    embedder: SentenceTransformer,
+    embedder: SentenceEmbedder,
     nlp: spacy.Language,
 ) -> Dict:
     semantic_similarity = calculate_semantic_similarity(resume_text, jd_text, embedder)

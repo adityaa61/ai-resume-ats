@@ -4,9 +4,8 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    # Paid 2 GB plan: the NLP models and torch need more than a small instance.
-    # Review this plan in Render before creating the service.
-    plan: 1c-2g
+    # Quantized MiniLM and the small spaCy model target the free 512 MB instance.
+    plan: free
     healthCheckPath: /api/v1/health
     envVars:
       - key: GROQ_API_KEY

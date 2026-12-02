@@ -1,8 +1,13 @@
+from __future__ import annotations
+
 import re
-import spacy
 import numpy as np
-from sentence_transformers import SentenceTransformer
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
+
+from backend.services.embeddings import SentenceEmbedder
+
+if TYPE_CHECKING:
+    import spacy
 
 from backend.utils.file_utils import log_warning
 from backend.utils.matching import fuzzy_match_keywords, normalize_skill, SKILL_ALIASES
@@ -71,7 +76,7 @@ def detect_location_info(text: str, nlp: spacy.Language) -> Dict:
         'penalty_applied':    penalty,
     }
 
-def _calculate_semantic_similarity(skill: str, text: str, embedder: SentenceTransformer) -> float:
+def _calculate_semantic_similarity(skill: str, text: str, embedder: SentenceEmbedder) -> float:
     #similarity = (A · B) / (|A| × |B|)
     if not skill or not text:
         return 0.0
@@ -88,7 +93,7 @@ def _calculate_semantic_similarity(skill: str, text: str, embedder: SentenceTran
         log_warning(f"Similarity error for '{skill}': {e}", context='ats_scorer')
         return 0.0
 
-def _skill_matches(skill: str, text: str, embedder: SentenceTransformer, threshold: float) -> Tuple[bool, float]:
+def _skill_matches(skill: str, text: str, embedder: SentenceEmbedder, threshold: float) -> Tuple[bool, float]:
 
     canonical = normalize_skill(skill)
     if not canonical or not text.strip():
@@ -111,7 +116,7 @@ def validate_skills_with_projects(
     skills: List[str],
     projects: List[Dict],
     experience_entries: List[Dict],
-    embedder: SentenceTransformer,
+    embedder: SentenceEmbedder,
     threshold: float = 0.6,
 ) -> Dict:
     

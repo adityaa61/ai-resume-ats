@@ -13,14 +13,14 @@ from backend.utils.file_utils import(
     FileUploadError, 
     log_error, 
     log_warning, 
-    log_info, 
-    with_fallback
+    log_info,
 )
 
 from backend.core.config import (
     MAX_FILE_SIZE_BYTES,
     MAX_FILE_SIZE_MB, 
-    SUPPORTED_MIME_TYPES
+    SUPPORTED_MIME_TYPES,
+    MAX_PDF_PAGES, MAX_DOCUMENT_TEXT_CHARS, MAX_DOCX_UNCOMPRESSED_BYTES,
 )
 
 class FileParsingError(Exception):
@@ -46,13 +46,19 @@ def validate_file(file_data:bytes, filename:str)->Tuple[bool, str, Optional[str]
     except Exception as e:
         return False, f"error deteminin the file type : {e}", None
 
+    # Reject oversized Word ZIP contents before python-docx expands the XML.
     # Some Windows libmagic databases identify Office ZIP containers as binary.
     # Inspect the package contents rather than trusting the filename extension.
-    if mime_type in ('application/zip', 'application/octet-stream', 'application/x-zip-compressed'):
+    if mime_type in (
+        'application/zip', 'application/octet-stream', 'application/x-zip-compressed',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ):
         try:
             with zipfile.ZipFile(io.BytesIO(file_data)) as archive:
                 required_parts = {'[Content_Types].xml', '_rels/.rels', 'word/document.xml'}
                 if required_parts.issubset(archive.namelist()):
+                    if sum(item.file_size for item in archive.infolist()) > MAX_DOCX_UNCOMPRESSED_BYTES:
+                        return False, 'The DOCX expands to more than 20 MB. Please simplify the document.', None
                     mime_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         except zipfile.BadZipFile:
             pass
@@ -72,7 +78,7 @@ def _extract_pdf_hyperlinks(file_data: bytes) -> str:
     urls = []
     try:
         reader = PyPDF2.PdfReader(io.BytesIO(file_data))
-        for page in reader.pages:
+        for page in reader.pages[:MAX_PDF_PAGES]:
             if '/Annots' not in page:
                 continue
             for annot_ref in page['/Annots']:
@@ -99,10 +105,16 @@ def _extract_pdf_hyperlinks(file_data: bytes) -> str:
 def _extract_pdf_with_pdfplumber(file_data: bytes) -> str:
     text = ''
     with pdfplumber.open(io.BytesIO(file_data)) as pdf:
+        if len(pdf.pages) > MAX_PDF_PAGES:
+            raise FileValidationError(f'PDF resumes must contain at most {MAX_PDF_PAGES} pages.')
         for page in pdf.pages:
-            page_text = page.extract_text()
-            if page_text:
-                text += page_text + '\n'
+            try:
+                page_text = page.extract_text()
+                if page_text:
+                    text += page_text + '\n'
+                _validate_text_length(text)
+            finally:
+                page.close()  # Release pdfplumber's layout and character caches.
 
     if not text.strip():
         raise TextExtractionError(
@@ -120,10 +132,13 @@ def _extract_pdf_with_pdfplumber(file_data: bytes) -> str:
 def _extract_pdf_with_pypdf2(file_data: bytes) -> str:
     text = ''
     pdf_reader = PyPDF2.PdfReader(io.BytesIO(file_data))
+    if len(pdf_reader.pages) > MAX_PDF_PAGES:
+        raise FileValidationError(f'PDF resumes must contain at most {MAX_PDF_PAGES} pages.')
     for page in pdf_reader.pages:
         page_text = page.extract_text()
         if page_text:
             text += page_text + '\n'
+        _validate_text_length(text)
 
     if not text.strip():
         raise TextExtractionError(
@@ -139,18 +154,16 @@ def _extract_pdf_with_pypdf2(file_data: bytes) -> str:
 
 
 def extract_text_from_pdf(file_data: bytes) -> str:
-    try: 
-        result, used_fallback=with_fallback(
-        _extract_pdf_with_pdfplumber, 
-        _extract_pdf_with_pypdf2, 
-        file_data, 
-        log_fallback=True
-    )
-    
-        if used_fallback:
-            log_info('PDF EXTRACTION succeded using the PyPDF2 fallback', context='resume_parser')
-        return result
-        
+    try:
+        try:
+            return _extract_pdf_with_pdfplumber(file_data)
+        except FileValidationError:
+            raise  # Resource limits must not be bypassed by the fallback parser.
+        except Exception:
+            log_warning('pdfplumber failed; trying PyPDF2', context='resume_parser')
+            return _extract_pdf_with_pypdf2(file_data)
+    except FileValidationError:
+        raise
     except Exception as e:
         log_error(e, context='extract_text_from_pdf')
         raise FileParsingError(
@@ -227,6 +240,14 @@ def extract_text(file_data:bytes, file_type:str)->str:
 
         )
     
+
+def _validate_text_length(text: str) -> None:
+    if len(text) > MAX_DOCUMENT_TEXT_CHARS:
+        raise FileValidationError(
+            f'Resume text exceeds {MAX_DOCUMENT_TEXT_CHARS:,} characters. Please upload a shorter resume.'
+        )
+
+
 def parse_resume_file(file_data: bytes, filename:str)->Tuple[str, dict]:
     log_info(f'parsing file :{filename}', context='parse_Resume_file')
 
@@ -250,9 +271,10 @@ def parse_resume_file(file_data: bytes, filename:str)->Tuple[str, dict]:
 
     try:
         text = extract_text(file_data, file_type)
+        _validate_text_length(text)
         log_info(f'Extracted {len(text)} chars from {filename}', context='parse_resume_file')
 
-    except FileParsingError:
+    except (FileParsingError, FileValidationError):
         raise   # Re-raise unchanged
 
     except Exception as e:

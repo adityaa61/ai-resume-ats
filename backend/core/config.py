@@ -27,6 +27,11 @@ ALLOWED_ORIGINS = [
 #file 
 MAX_FILE_SIZE_MB=5
 MAX_FILE_SIZE_BYTES=MAX_FILE_SIZE_MB*1024*1024
+MAX_PDF_PAGES = 20
+MAX_DOCUMENT_TEXT_CHARS = 60_000
+MAX_JOB_DESCRIPTION_CHARS = 20_000
+MAX_DOCX_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
+MAX_REPORT_JSON_CHARS = 200_000
 
 #Supported MIME types and their short names
 SUPPORTED_MIME_TYPES = {
@@ -36,9 +41,14 @@ SUPPORTED_MIME_TYPES = {
 
 SUPPORTED_EXTENSIONS = {'.pdf', '.docx'}
 
-SPACY_MODEL_PRIMARY = os.getenv('SPACY_MODEL_PRIMARY', 'en_core_web_md')
+SPACY_MODEL_PRIMARY = os.getenv('SPACY_MODEL_PRIMARY', 'en_core_web_sm')
 SPACY_MODEL_SECONDARY = os.getenv('SPACY_MODEL_SECONDARY', 'en_core_web_sm')
 SENTENCE_TRANSFORMER_MODEL = os.getenv("SENTENCE_TRANSFORMER_MODEL", "all-MiniLM-L6-v2")
+EMBEDDING_MODEL_REVISION = '1110a243fdf4706b3f48f1d95db1a4f5529b4d41'
+EMBEDDING_MODEL_FILE = 'onnx/model_quint8_avx2.onnx'
+MODEL_CACHE_DIR = Path(os.getenv(
+    'MODEL_CACHE_DIR', str(Path(__file__).resolve().parents[2] / '.cache' / 'models')
+))
 GROQ_MODEL = os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b')
 
 # Score component weights — this is business logic treated as config

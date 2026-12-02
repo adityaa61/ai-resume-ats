@@ -1,6 +1,6 @@
 # ATS Resume Scorer
 
-A web app that scores resumes using a configurable rubric and compares them with job descriptions. Built with FastAPI + Streamlit, using Groq for structured information extraction, spaCy and Sentence Transformers for NLP, and Python rules for actionable feedback.
+A web app that scores resumes using a configurable rubric and compares them with job descriptions. Built with FastAPI + Streamlit, using Groq for structured information extraction, a small spaCy pipeline and quantized MiniLM embeddings for NLP, and Python rules for actionable feedback.
 
 ## What it does
 
@@ -13,7 +13,7 @@ A web app that scores resumes using a configurable rubric and compares them with
 
 - **Frontend:** Streamlit
 - **Backend:** FastAPI (Python)
-- **NLP:** spaCy (`en_core_web_md`), Sentence Transformers (`all-MiniLM-L6-v2`)
+- **NLP:** spaCy (`en_core_web_sm`), quantized ONNX `all-MiniLM-L6-v2` sentence embeddings (384 dimensions)
 - **LLM:** Groq API (`openai/gpt-oss-20b` by default; override with `GROQ_MODEL`)
 - **Auth + Database:** Supabase (email/password and Google OAuth)
 - **PDF report export:** WeasyPrint + Jinja2
@@ -36,8 +36,14 @@ ai-resume-ats/
 For hosting, deploy the FastAPI backend on Render using the `render.yaml`
 Blueprint and the frontend on Streamlit Community Cloud with the entrypoint
 `frontend/streamlit_app.py` and Python 3.13. Each has
-its own dependency file and environment settings. The Render Blueprint defaults
-to a paid 2 GB instance for the NLP models; review the plan before deploying.
+its own dependency file and environment settings. The Render Blueprint uses the
+free 512 MB instance. Embeddings run without PyTorch, using one CPU thread and
+one sentence per inference. Analysis and PDF requests share one processing slot
+to avoid overlapping memory peaks; health and history requests remain available.
+Uploads remain limited to 5 MB. PDF resumes may contain up to 20 pages, extracted
+resume text up to 60,000 characters, and job descriptions up to 20,000 characters.
+DOCX archives may expand to at most 20 MB. These limits bound document processing
+on the free instance; longer documents return an error instead of being truncated.
 
 ### 1. Clone and create a virtual environment
 
@@ -52,6 +58,7 @@ source venv/bin/activate         # Windows: venv\Scripts\activate
 
 ```bash
 pip install -r requirements.txt
+python -m backend.download_models
 ```
 
 WeasyPrint needs system libraries on Linux:
@@ -111,7 +118,9 @@ The app opens at `http://localhost:8501`.
 ## Notes for students
 
 - **Never commit `.env` or `secrets.toml`** — they hold API keys. Both are in `.gitignore`; check before you push.
-- The first run downloads the Sentence Transformer model (~80 MB). It's cached afterwards.
+- `python -m backend.download_models` downloads the pinned quantized MiniLM model (~23 MB) and tokenizer. Docker does this during the build; startup uses local files and needs no model download.
+- MiniLM retains semantic similarity, mean pooling and vector normalization. Quantization can slightly change similarities near scoring thresholds; the smaller spaCy model can change skills-gap suggestions. The score rubric and its weights are unchanged.
+- `MODEL_CACHE_DIR` selects the embedding assets folder (default `.cache/models`; `/opt/ats-models` in Docker). Keep `SPACY_MODEL_PRIMARY=en_core_web_sm` for free hosting. Existing local `.env` files that selected `en_core_web_md` should update that setting.
 - A working Groq key and available model are required for analysis. Resume/JD text is sent to Groq; results are saved to Supabase.
 - Component maxima are 20/25/25/15/15. Their sum forms the base score, followed by skill-evidence bonuses and missing-JD-keyword penalties, capped at 100.
 - Grammar and spelling are not checked. The content component uses action verbs and numeric achievements; no perfect-grammar bonus is awarded for an unavailable checker. Location privacy is not assessed and formatting is inferred from extracted text, not visual layout.
@@ -121,5 +130,12 @@ The app opens at `http://localhost:8501`.
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+The Docker build also runs `python tests/memory_smoke.py` in a fresh process and
+checks peak RAM against 512 MB while loading the real models, analyzing synthetic
+documents and exporting PDFs. Groq and Supabase calls are stubbed for this check.
+This is a representative workload check; monitor Render memory with real resumes.
+On Windows this optional check also needs `pip install psutil`; Linux uses the
+standard library's resource counters.
 
 On Windows, PDF export also requires Pango DLLs (see [WeasyPrint's Windows installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows)). File-type detection requires libmagic DLLs; `python-magic-bin` provides them for Windows. The workspace's `LOCAL_SETUP.md` records the installed local runtime and startup commands.

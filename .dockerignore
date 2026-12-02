@@ -3,7 +3,8 @@
 .env.*
 .streamlit
 frontend
-tests
+tests/*
+!tests/memory_smoke.py
 docs
 *.md
 .venv

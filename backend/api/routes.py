@@ -1,11 +1,13 @@
 import logging
+import json
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from backend.api.auth import get_current_user
 from backend.models.schemas import AnalysisResponse, ComponentScores, JDComparison, SkillValidationDetails, IssueDetail
-from backend.core.config import MAX_FILE_SIZE_BYTES
+from backend.core.config import MAX_FILE_SIZE_BYTES, MAX_JOB_DESCRIPTION_CHARS, MAX_REPORT_JSON_CHARS
+from backend.core.limits import processing_slot
 
 logger = logging.getLogger('ats_resume_scorer')
 
@@ -16,7 +18,7 @@ def _clean(text: str) -> str:
         text = text.lstrip(prefix)
     return text.strip()
 
-@router.post('/analyze-resume', response_model=AnalysisResponse)
+@router.post('/analyze-resume', response_model=AnalysisResponse, dependencies=[Depends(processing_slot)])
 async def analyze_resume(
     request: Request,
     resume: UploadFile = File(..., description='Resume file — PDF or DOCX, max 5 MB'),
@@ -25,8 +27,8 @@ async def analyze_resume(
 ):
     nlp      = request.app.state.nlp
     embedder = request.app.state.embedder
-
-
+    if len(job_description) > MAX_JOB_DESCRIPTION_CHARS:
+        raise HTTPException(422, detail=f'Job descriptions must contain at most {MAX_JOB_DESCRIPTION_CHARS:,} characters.')
     try:
         file_bytes = await resume.read(MAX_FILE_SIZE_BYTES + 1)
         filename   = resume.filename or 'resume'
@@ -161,11 +163,13 @@ async def delete_history_entry(
         raise HTTPException(status_code=500, detail=f'Could not delete: {exc}')
     
 
-@router.post('/generate-pdf')
+@router.post('/generate-pdf', dependencies=[Depends(processing_slot)])
 async def generate_pdf(
     data: AnalysisResponse,
     user_id: str = Depends(get_current_user),
 ):
+    if len(data.model_dump_json()) > MAX_REPORT_JSON_CHARS:
+        raise HTTPException(422, detail='The report is too large to export. Please reduce its content.')
     from backend.services.report_generator import generate_html_reports
     from backend.services.pdf_export import generate_combined_pdf
     from fastapi.responses import Response
@@ -186,7 +190,7 @@ async def generate_pdf(
         raise HTTPException(status_code=500, detail=f"Failed to generate PDF: {e}")
     
 
-@router.get('/history/{analysis_id}/pdf')
+@router.get('/history/{analysis_id}/pdf', dependencies=[Depends(processing_slot)])
 async def generate_history_pdf(
     analysis_id: str,
     user_id: str = Depends(get_current_user),
@@ -200,6 +204,8 @@ async def generate_history_pdf(
         analysis_data = await get_analysis(analysis_id, user_id)
         if not analysis_data:
             raise HTTPException(status_code=404, detail="Analysis not found")
+        if len(json.dumps(analysis_data, ensure_ascii=False)) > MAX_REPORT_JSON_CHARS:
+            raise HTTPException(422, detail='The report is too large to export. Please reduce its content.')
         html_docs = await run_in_threadpool(generate_html_reports, analysis_data)
         pdf_bytes = await run_in_threadpool(generate_combined_pdf, html_docs)
 

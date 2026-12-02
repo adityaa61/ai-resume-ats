@@ -1,6 +1,10 @@
-import spacy
-from sentence_transformers import SentenceTransformer
-from typing import Dict, List, Optional
+from __future__ import annotations
+
+from typing import Dict, List, Optional, TYPE_CHECKING
+from backend.services.embeddings import SentenceEmbedder, CachedSentenceEmbedder
+
+if TYPE_CHECKING:
+    import spacy
 from backend.models.schemas import IssueDetail
 from backend.services.groq_parser import parse_resume, parse_job_description
 from backend.services.jd_matcher import compare_resume_with_jd
@@ -11,11 +15,12 @@ from backend.services.ats_scorer import calculate_overall_score, validate_skills
 def analyze_full_resume(
     resume_text: str,
     nlp: spacy.Language,
-    embedder: SentenceTransformer,
+    embedder: SentenceEmbedder,
     job_description: Optional[str] = None,
 ) -> Dict:
     import logging
     logger = logging.getLogger('ats_resume_scorer')
+    embedder = CachedSentenceEmbedder(embedder)
     parsed_resume = parse_resume(resume_text)
     logger.info(f"Groq parsed skills count: {len(parsed_resume.get('skills', []))}")
     logger.info(f"Groq parsed experience count: {len(parsed_resume.get('experience', []))}")

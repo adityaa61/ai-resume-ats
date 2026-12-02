@@ -72,7 +72,7 @@ def _render_upload_area(analysis_mode: str):
         resume_file = st.file_uploader(
             "Choose your resume file",
             type=["pdf", "docx"],
-            help="Supported: PDF and DOCX (max 5 MB)",
+            help="PDF or DOCX, max 5 MB. PDFs: up to 20 pages. Resume text: up to 60,000 characters.",
             key="resume_upload",
         )
         if resume_file:
