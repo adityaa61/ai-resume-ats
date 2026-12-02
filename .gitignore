@@ -1,22 +1,50 @@
-.DS_Store
-
-# Local credentials
+# Credentials. Commit only sanitized templates.
 .env
+.env.*
+!.env.example
+!.env.*.example
 secrets.toml
+*.pem
+*.key
 
-# Local notes
-LOCAL_SETUP.md
-CLEANUP_REVIEW.md
-
+# Python environments, bytecode and tool caches.
+.venv/
+venv/
+env/
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+*.egg-info/
 
-
-# Datasets
-*.csv
-
-# Logs
-*.log
-
-# ML models
+# Local runtime assets and model downloads.
+.cache/
+.runtime/
 *.safetensors
 *.pkl
+*.pt
+*.pth
+*.onnx
+*.bin
+*.csv
+*.log
+*.pid
+uploads/
+tmp/
+.ipynb_checkpoints/
+
+# Editors, OS files and local notes.
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+LOCAL_SETUP.md
+CLEANUP_REVIEW.md
+project_report/

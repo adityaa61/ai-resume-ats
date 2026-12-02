@@ -1,0 +1,24 @@
+.git
+.env
+.env.*
+!.env.example
+.streamlit
+frontend
+tests
+docs
+*.md
+.venv
+venv
+env
+.cache
+.runtime
+.vscode
+__pycache__
+**/__pycache__
+*.py[cod]
+*.log
+.pytest_cache
+.mypy_cache
+.ruff_cache
+project_report
+jupyter notebooks

@@ -6,9 +6,7 @@ textColor = "#1E293B"
 font = "sans serif"
 
 [server]
-maxUploadSize = 10
-enableXsrfProtection = false
-enableCORS = false
+maxUploadSize = 5
 headless = true
 
 [browser]

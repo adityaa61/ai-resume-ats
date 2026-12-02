@@ -1,0 +1,7 @@
+# Streamlit Cloud checks the entrypoint directory before the repo root.
+# Keep the backend's NLP, torch and PDF dependencies off this service.
+streamlit==1.67.0
+requests==2.34.2
+supabase==2.34.1
+httpx==0.28.1
+python-dotenv==1.2.4

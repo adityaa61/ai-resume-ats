@@ -1,6 +1,7 @@
 import logging
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 
 from backend.api.auth import get_current_user
 from backend.models.schemas import AnalysisResponse, ComponentScores, JDComparison, SkillValidationDetails, IssueDetail
@@ -118,11 +119,17 @@ async def analyze_resume(
 @router.get('/health')
 async def health_check(request: Request):
     """Health check — confirms models are loaded and the API is ready."""
-    return {
-        'status':          'healthy',
-        'nlp_loaded':      request.app.state.nlp is not None,
-        'embedder_loaded': request.app.state.embedder is not None,
-    }
+    nlp_loaded = getattr(request.app.state, 'nlp', None) is not None
+    embedder_loaded = getattr(request.app.state, 'embedder', None) is not None
+    ready = nlp_loaded and embedder_loaded
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={
+            'status': 'healthy' if ready else 'starting',
+            'nlp_loaded': nlp_loaded,
+            'embedder_loaded': embedder_loaded,
+        },
+    )
 
 @router.get('/history')
 async def get_history(user_id: str = Depends(get_current_user)):

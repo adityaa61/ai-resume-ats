@@ -21,22 +21,31 @@ A web app that scores resumes using a configurable rubric and compares them with
 ## Project structure
 
 ```
-ATS_SCORER/
+ai-resume-ats/
 ├── backend/              FastAPI app, NLP services, API routes
 ├── frontend/             Streamlit app, views, components
-├── jupyter notebooks/    Research and dataset prep (not used at runtime)
-├── requirements.txt      Combined backend + frontend dependencies
+├── supabase/schema.sql   Database table and owner access policy
+├── Dockerfile            Render backend image, Linux libraries and NLP models
+├── render.yaml           Render backend Blueprint
+├── .streamlit/           Cloud config and frontend secrets example
+├── DEPLOYMENT.md         Render + Streamlit deployment instructions
+├── requirements.txt      Combined local development dependencies
 └── .env.example          Template for environment variables
 ```
 
 ## Setup
 
+For hosting, follow **[DEPLOYMENT.md](DEPLOYMENT.md)**: deploy the FastAPI backend
+on Render using Docker and the frontend on Streamlit Community Cloud. Each has
+its own dependency file and environment settings. The Render Blueprint defaults
+to a paid 2 GB instance for the NLP models; review the plan before deploying.
+
 ### 1. Clone and create a virtual environment
 
 ```bash
 git clone <repo-url>
-cd ATS_SCORER
-python -m venv venv
+cd ai-resume-ats
+python -m venv venv             # Use Python 3.13, matching deployment
 source venv/bin/activate         # Windows: venv\Scripts\activate
 ```
 
@@ -44,7 +53,6 @@ source venv/bin/activate         # Windows: venv\Scripts\activate
 
 ```bash
 pip install -r requirements.txt
-python -m spacy download en_core_web_md
 ```
 
 WeasyPrint needs system libraries on Linux:
@@ -54,7 +62,7 @@ WeasyPrint needs system libraries on Linux:
 sudo dnf install -y cairo pango gdk-pixbuf2 libffi
 
 # Debian / Ubuntu
-sudo apt install -y libcairo2 libpango-1.0-0 libpangoft2-1.0-0 libffi-dev
+sudo apt install -y libmagic1 libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
 ```
 
 ### 3. Configure environment variables
@@ -69,12 +77,18 @@ You need:
 
 - A **Supabase** project — obtain its URL, a backend secret key (`SUPABASE_KEY`), and a frontend publishable key (`SUPABASE_ANON_KEY`) from its API settings.
 - A **Groq** API key from [console.groq.com](https://console.groq.com).
-- A Supabase `public.analyses` table with the fields used in `backend/database/supabase_db.py`.
+- A Supabase `public.analyses` table: use [`supabase/schema.sql`](supabase/schema.sql) for a new database.
 - (Optional) Google OAuth set up in the Supabase dashboard if you want Google sign-in.
 
 Google sign-in is hidden by default. After configuring its provider and redirect URL in Supabase, set `ENABLE_GOOGLE_AUTH=true` to display it.
 
 Both applications read the project-root `.env`. `SUPABASE_ANON_KEY` accepts a publishable key (or legacy anon key); `SUPABASE_KEY` accepts a backend secret key (or legacy service-role key). `SUPABASE_JWT_SECRET` is only needed for HS256 access tokens; ES256/RS256 tokens are verified against Supabase's public JWKS. Streamlit secrets are also supported as an alternative to environment variables.
+
+For password signup without confirmation emails, open Supabase **Authentication > Sign In / Providers > Email**, turn **Confirm email OFF**, and save. Keep the email provider and new-user signup enabled. Users sign up with an email, password, and matching **Confirm password**, and are signed in immediately. Later they sign in with their email and password. See [Supabase signup behavior](https://supabase.com/docs/reference/python/auth-signup).
+
+The app checks Supabase's public auth settings before sending a signup request. If email confirmation is still enabled or settings cannot be checked, signup returns an error without creating an account or requesting an email. Removing UI controls or changing `.env` cannot disable Supabase's confirmation requirement; the dashboard change is required. The confirmation resend form has been removed.
+
+`AUTH_REDIRECT_URL` is only used by optional Google OAuth. For local Google sign-in, set it to `http://localhost:8501` and allow that URL in Supabase's **Authentication > URL Configuration > Redirect URLs**. Browser reloads start a new Streamlit session and require signing in again.
 
 ### 4. Run the backend
 
@@ -103,7 +117,6 @@ The app opens at `http://localhost:8501`.
 - A working Groq key and available model are required for analysis. Resume/JD text is sent to Groq; results are saved to Supabase.
 - Component maxima are 20/25/25/15/15. Their sum forms the base score, followed by skill-evidence bonuses and missing-JD-keyword penalties, capped at 100.
 - Grammar and spelling are not checked. The content component uses action verbs and numeric achievements; no perfect-grammar bonus is awarded for an unavailable checker. Location privacy is not assessed and formatting is inferred from extracted text, not visual layout.
-- `jupyter notebooks/` contains separate experiments; the fine-tuned model is not automatically used by the application.
 
 ## Regression checks
 

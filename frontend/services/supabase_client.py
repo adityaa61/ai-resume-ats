@@ -1,29 +1,18 @@
-import os
 import logging
-from pathlib import Path
 from typing import Any, Dict
+import httpx
 import streamlit as st
 from supabase import Client, create_client
 
+from frontend.services.config import get_setting
+
 logger = logging.getLogger('ats_resume_scorer')
 
-
-try:
-    from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parents[2] / '.env')
-except ImportError:
-    pass
+_SIGNUP_UNAVAILABLE = 'Account signup is temporarily unavailable. Please try again later.'
 
 
 def _secret(key: str, section: str = 'supabase') -> str:
-    """Read from env first, then fall back to st.secrets[section][key]."""
-    val = os.getenv(key, '')
-    if val:
-        return val
-    try:
-        return st.secrets[section][key]
-    except (KeyError, FileNotFoundError, AttributeError):
-        return ''
+    return get_setting(key, section)
 
 
 SUPABASE_URL = _secret('SUPABASE_URL')
@@ -31,7 +20,7 @@ SUPABASE_ANON_KEY = _secret('SUPABASE_ANON_KEY')
 ENABLE_GOOGLE_AUTH = _secret('ENABLE_GOOGLE_AUTH').strip().lower() in ('1', 'true', 'yes')
 
 OAUTH_REDIRECT_URL = (
-    os.getenv('AUTH_REDIRECT_URL')
+    _secret('AUTH_REDIRECT_URL')
     or _secret('redirect_uri', 'google_oauth')
     or 'http://localhost:8501'
 )
@@ -61,6 +50,16 @@ def _session_dict(session, user) -> Dict[str, Any]:
     }
 
 
+def _temporary_auth_error(exc: Exception) -> bool:
+    """A service outage does not mean the user's session was revoked."""
+    status = getattr(exc, 'status', None)
+    return (
+        isinstance(exc, httpx.RequestError)
+        or getattr(exc, 'name', '') in ('AuthRetryableError', 'AuthRetryableFetchError')
+        or (isinstance(status, int) and (status >= 500 or status == 429))
+    )
+
+
 def sync_auth_session() -> bool:
     """Use the SDK's refreshed access token for subsequent backend requests."""
     if not st.session_state.get('access_token'):
@@ -80,6 +79,9 @@ def sync_auth_session() -> bool:
         return True
     except Exception as exc:
         logger.warning('Session refresh failed: %s', type(exc).__name__)
+        if _temporary_auth_error(exc):
+            # Retain tokens and private state so the next rerun can retry.
+            return True
         for key in ('access_token', 'refresh_token', 'user_id', 'user_email'):
             st.session_state[key] = None
         for key in ('_supabase_client', 'scorer_analysis', 'scorer_pdf_bytes',
@@ -91,6 +93,9 @@ def sync_auth_session() -> bool:
 
 
 def sign_in_with_password(email: str, password: str) -> Dict[str, Any]:
+    email = email.strip()
+    if not email or not password:
+        return {'error': 'Please enter your email address and password.'}
     err = _missing_config()
     if err:
         return {'error': err}
@@ -107,15 +112,37 @@ def sign_in_with_password(email: str, password: str) -> Dict[str, Any]:
 
 
 def sign_up_with_password(email: str, password: str) -> Dict[str, Any]:
+    email = email.strip()
+    if not email:
+        return {'error': 'Please enter your email address.'}
+    if len(password) < 6:
+        return {'error': 'Password must be at least 6 characters.'}
     err = _missing_config()
     if err:
         return {'error': err}
     try:
-        resp = get_client().auth.sign_up({'email': email, 'password': password})
+        # Supabase controls email delivery. Refuse to create an account while
+        # confirmation is enabled instead of inadvertently sending an email.
+        settings = httpx.get(
+            f"{SUPABASE_URL.rstrip('/')}/auth/v1/settings",
+            headers={'apikey': SUPABASE_ANON_KEY},
+            timeout=10,
+        )
+        settings.raise_for_status()
+        if settings.json().get('mailer_autoconfirm') is not True:
+            logger.error(
+                'Password signup blocked: turn Confirm email OFF in Supabase '
+                'Authentication > Sign In / Providers > Email.'
+            )
+            return {'error': _SIGNUP_UNAVAILABLE}
+        resp = get_client().auth.sign_up({
+            'email': email,
+            'password': password,
+        })
         if resp.session and resp.user:
             return _session_dict(resp.session, resp.user)
         if resp.user:
-            return {'pending_confirmation': True, 'email': email}
+            return {'error': 'Your account could not be signed in. Please try signing in with your email and password.'}
         return {'error': 'Sign-up failed'}
     except Exception as exc:
         logger.warning(f'sign_up failed: {exc}')
@@ -144,11 +171,8 @@ def exchange_code_for_session(auth_code: str) -> Dict[str, Any]:
         return {'error': err}
     client = get_client()
     try:
-        storage_key = f'{client.auth._storage_key}-code-verifier'
-        code_verifier = client.auth._storage.get_item(storage_key) or ''
         resp = client.auth.exchange_code_for_session({
             'auth_code': auth_code,
-            'code_verifier': code_verifier,
             'redirect_to': OAUTH_REDIRECT_URL,
         })
         if not resp.session or not resp.user:
@@ -172,7 +196,27 @@ def sign_out() -> None:
 
 def _humanize(exc: Exception) -> str:
     msg = str(exc)
+    code = getattr(exc, 'code', None)
+    messages = {
+        'otp_expired': 'This sign-in link is no longer valid. Please sign in with your email and password.',
+        'email_not_confirmed': 'This account is not ready to sign in. Please contact support.',
+        'invalid_credentials': 'Wrong email or password',
+        'email_address_invalid': 'Please enter a valid email address.',
+        'over_email_send_rate_limit': _SIGNUP_UNAVAILABLE,
+        'over_request_rate_limit': 'Too many attempts. Please wait before trying again.',
+        'signup_disabled': 'New account registration is currently disabled.',
+        'email_provider_disabled': 'Email sign-in is currently disabled.',
+        'bad_code_verifier': 'This sign-in link could not be completed. Please sign in with your email and password.',
+        'flow_state_not_found': 'This sign-in link is no longer valid. Try signing in again.',
+        'flow_state_expired': 'This sign-in link has expired. Try signing in again.',
+    }
+    if code in messages:
+        return messages[code]
+    if _temporary_auth_error(exc) or isinstance(exc, httpx.HTTPStatusError):
+        return 'Authentication is temporarily unavailable. Please try again shortly.'
     # supabase errors arrive as "<status>: {json blob}" — surface the human bit
+    if 'email not confirmed' in msg.lower():
+        return messages['email_not_confirmed']
     if 'invalid_grant' in msg.lower() or 'invalid login' in msg.lower():
         return 'Wrong email or password'
     if 'user already registered' in msg.lower() or 'already been registered' in msg.lower():

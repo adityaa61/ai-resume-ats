@@ -22,7 +22,6 @@ for key, default in [
     ("user_id", None),       # Supabase auth user id (uuid); also used by api_client
     ("user_email", None),
     ("auth_error", None),
-    ("auth_info", None),
 ]:
     if key not in st.session_state:
         st.session_state[key] = default
@@ -32,8 +31,17 @@ from frontend.services import supabase_client
 if st.session_state.access_token:
     supabase_client.sync_auth_session()
 
-# If we just came back from Google OAuth, Supabase appends `?code=<authcode>`
-# to the redirect URL. Exchange it for a session before rendering anything.
+# Handle rejected OAuth callbacks and old email links without requesting email.
+if not st.session_state.access_token and (
+    'error' in st.query_params or 'error_code' in st.query_params
+):
+    st.session_state.auth_error = (
+        'This sign-in link could not be completed. Please sign in with your email and password.'
+    )
+    for key in ('error', 'error_code', 'error_description', 'code'):
+        st.query_params.pop(key, None)
+
+# Exchange successful OAuth callback codes once.
 if (
     not st.session_state.access_token
     and "code" in st.query_params
@@ -41,8 +49,8 @@ if (
     from frontend.services import supabase_client
     result = supabase_client.exchange_code_for_session(st.query_params["code"])
 
-    #Always clear the ?code= param so a refresh doesn't try to re-exchange.
-    st.query_params.clear()
+    # Clear the one-time code while retaining unrelated query parameters.
+    st.query_params.pop('code', None)
     if "error" in result:
         st.session_state.auth_error = f"Sign-in failed: {result['error']}"
     else:
@@ -108,10 +116,6 @@ with st.sidebar:
         if st.session_state.auth_error:
             st.error(st.session_state.auth_error)
             st.session_state.auth_error = None
-        if st.session_state.auth_info:
-            st.info(st.session_state.auth_info)
-            st.session_state.auth_info = None
-
         tab_in, tab_up = st.tabs(["Sign in", "Sign up"])
 
         with tab_in:
@@ -120,7 +124,7 @@ with st.sidebar:
                 password = st.text_input("Password", type="password", key="signin_pw")
                 submitted = st.form_submit_button("Sign in", use_container_width=True)
             if submitted:
-                result = supabase_client.sign_in_with_password(email, password)
+                result = supabase_client.sign_in_with_password(email.strip(), password)
                 if "error" in result:
                     st.session_state.auth_error = result["error"]
                 else:
@@ -149,10 +153,6 @@ with st.sidebar:
                     result = supabase_client.sign_up_with_password(email_up.strip(), password_up)
                     if "error" in result:
                         st.session_state.auth_error = result["error"]
-                    elif result.get("pending_confirmation"):
-                        st.session_state.auth_info = (
-                            f"Check your inbox — confirmation email sent to {result['email']}."
-                        )
                     else:
                         st.session_state.access_token  = result["access_token"]
                         st.session_state.refresh_token = result["refresh_token"]

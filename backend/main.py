@@ -9,7 +9,8 @@ from backend.core.config import(
     APP_TITLE, 
     APP_VERSION, 
     SPACY_MODEL_PRIMARY, 
-    SPACY_MODEL_SECONDARY, SENTENCE_TRANSFORMER_MODEL
+    SPACY_MODEL_SECONDARY, SENTENCE_TRANSFORMER_MODEL,
+    validate_runtime_config,
 )
 from backend.api.routes import router
 
@@ -18,6 +19,7 @@ logger=logging.getLogger('ats_resume_scorer')
 @asynccontextmanager
 async def lifespan(app:FastAPI):
     logger.info('Starting ATS Resume Analyzer API...')
+    validate_runtime_config()
 
     logger.info(f'Loading spaCy NLP model: {SPACY_MODEL_PRIMARY}')
     import spacy
@@ -31,7 +33,7 @@ async def lifespan(app:FastAPI):
 
     logger.info(f'Loading SentenceTransformer: {SENTENCE_TRANSFORMER_MODEL}')
     from sentence_transformers import SentenceTransformer
-    app.state.embedder = SentenceTransformer(SENTENCE_TRANSFORMER_MODEL)
+    app.state.embedder = SentenceTransformer(SENTENCE_TRANSFORMER_MODEL, device='cpu')
     logger.info(f'Loaded {SENTENCE_TRANSFORMER_MODEL}')
 
     logger.info('All models loaded. API is ready to serve requests.')

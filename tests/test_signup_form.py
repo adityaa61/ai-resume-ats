@@ -11,6 +11,7 @@ class SignupFormTests(unittest.TestCase):
     def setUp(self):
         self.signup = self.enterContext(patch.object(supabase_client, 'sign_up_with_password'))
         self.enterContext(patch.object(supabase_client, 'google_oauth_url', return_value={'error': 'Not configured'}))
+        self.enterContext(patch.object(supabase_client, 'sync_auth_session', return_value=True))
         self.app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'frontend/streamlit_app.py')).run()
         self.assertFalse(self.app.exception)
 
@@ -36,11 +37,27 @@ class SignupFormTests(unittest.TestCase):
         self.signup.assert_not_called()
         self.assertTrue(any('at least 6 characters' in item.value for item in self.app.error))
 
-    def test_matching_passwords_submit_once_and_show_confirmation_message(self):
-        self.signup.return_value = {'pending_confirmation': True, 'email': 'user@example.com'}
+    def test_matching_passwords_sign_in_immediately_without_email_prompt(self):
+        self.signup.return_value = {'access_token': 'access', 'refresh_token': 'refresh',
+                                    'user_id': 'owner', 'email': 'user@example.com'}
         self.submit(email=' user@example.com ')
         self.signup.assert_called_once_with('user@example.com', 'test-password')
-        self.assertTrue(any('Check your inbox' in item.value for item in self.app.info))
+        self.assertEqual(self.app.session_state['access_token'], 'access')
+        self.assertEqual(self.app.session_state['user_id'], 'owner')
+        self.assertTrue(any(button.label == 'Sign out' for button in self.app.button))
+        self.assertFalse(self.app.info)
+
+    def test_missing_email_is_blocked(self):
+        self.submit(email=' ')
+        self.signup.assert_not_called()
+        self.assertTrue(any('Please enter your email' in item.value for item in self.app.error))
+
+    def test_signup_configuration_error_is_displayed_without_authenticating(self):
+        self.signup.return_value = {'error': 'Account signup is temporarily unavailable. Please try again later.'}
+        self.submit()
+        self.assertIsNone(self.app.session_state['access_token'])
+        self.assertTrue(any('temporarily unavailable' in item.value for item in self.app.error))
+        self.assertFalse(self.app.info)
 
 
 if __name__ == '__main__':
