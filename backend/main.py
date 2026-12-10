@@ -68,6 +68,7 @@ async def root():
         'name':      'ATS Resume Analyzer API',
         'version':   APP_VERSION,
         'endpoints': {
+            'POST   /api/v1/guest-session': 'Start a temporary guest session',
             'POST   /api/v1/analyze-resume': 'Analyze a resume',
             'GET    /api/v1/history':        'Get user history',
             'DELETE /api/v1/history/:id':    'Delete a history entry',

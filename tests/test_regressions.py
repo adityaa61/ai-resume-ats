@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.api.auth import get_current_user
+from backend.api.guest import Visitor, analysis_visitor, pdf_visitor
 from backend.api.routes import router
 from backend.database import supabase_db
 from backend.services import ats_scorer, groq_parser
@@ -189,6 +190,8 @@ class ApiTests(unittest.TestCase):
         app.state.embedder = object()
         if authenticated:
             app.dependency_overrides[get_current_user] = lambda: 'owner'
+            app.dependency_overrides[analysis_visitor] = lambda: Visitor(user_id='owner')
+            app.dependency_overrides[pdf_visitor] = lambda: Visitor(user_id='owner')
         return app
 
     def test_analysis_returns_strengths_warnings_and_saved_jd_match(self):

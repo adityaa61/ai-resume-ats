@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from PyPDF2 import PdfWriter
 
 from backend.api.auth import get_current_user
+from backend.api.guest import Visitor, analysis_visitor, pdf_visitor
 from backend.api.routes import router
 from backend.core.config import MAX_DOCUMENT_TEXT_CHARS, MAX_JOB_DESCRIPTION_CHARS, MAX_PDF_PAGES
 from backend.services import resume_parser
@@ -56,6 +57,8 @@ class ApiDocumentLimitTests(unittest.TestCase):
         app.state.nlp = object()
         app.state.embedder = object()
         app.dependency_overrides[get_current_user] = lambda: 'owner'
+        app.dependency_overrides[analysis_visitor] = lambda: Visitor(user_id='owner')
+        app.dependency_overrides[pdf_visitor] = lambda: Visitor(user_id='owner')
         return app
 
     def test_long_jd_is_rejected_before_parsing_or_model_inference(self):

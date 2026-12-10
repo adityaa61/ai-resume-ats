@@ -113,6 +113,7 @@ with st.sidebar:
             st.rerun()
     else:
         # Signed-out state: tabs for sign-in vs sign-up + Google OAuth button.
+        st.caption('You can analyze as a guest. Sign in to save future analyses to your history.')
         if st.session_state.auth_error:
             st.error(st.session_state.auth_error)
             st.session_state.auth_error = None

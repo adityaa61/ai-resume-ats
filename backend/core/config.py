@@ -33,6 +33,13 @@ MAX_JOB_DESCRIPTION_CHARS = 20_000
 MAX_DOCX_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
 MAX_REPORT_JSON_CHARS = 200_000
 
+# Single-worker guest quotas. Shared limits still apply when guest IDs change.
+GUEST_ANALYSES_PER_HOUR = max(1, int(os.getenv('GUEST_ANALYSES_PER_HOUR', '5')))
+GUEST_PDFS_PER_HOUR = max(1, int(os.getenv('GUEST_PDFS_PER_HOUR', '10')))
+GUEST_GLOBAL_ANALYSES_PER_HOUR = max(1, int(os.getenv('GUEST_GLOBAL_ANALYSES_PER_HOUR', '30')))
+GUEST_GLOBAL_PDFS_PER_HOUR = max(1, int(os.getenv('GUEST_GLOBAL_PDFS_PER_HOUR', '100')))
+GUEST_SESSIONS_PER_MINUTE = max(1, int(os.getenv('GUEST_SESSIONS_PER_MINUTE', '30')))
+
 #Supported MIME types and their short names
 SUPPORTED_MIME_TYPES = {
     'application/pdf': 'pdf',

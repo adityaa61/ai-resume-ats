@@ -3,7 +3,7 @@ from typing import Optional
 import requests
 import streamlit as st
 
-from frontend.services import api_client
+from frontend.services import api_client, guest_session
 from frontend.components.dashboard import display_results_dashboard
 
 
@@ -123,9 +123,9 @@ def _render_export_buttons(analysis: dict) -> None:
         if st.button("📑 Generate PDF Report", use_container_width=True, type="primary"):
             try:
                 with st.spinner("Generating PDF on backend..."):
-                    pdf_bytes = api_client.generate_pdf(
-                        analysis,
-                        access_token=st.session_state["access_token"],
+                    pdf_bytes = guest_session.call_as_visitor(
+                        api_client.generate_pdf,
+                        analysis_data=analysis,
                     )
                 st.session_state["scorer_pdf_bytes"] = pdf_bytes
             except requests.RequestException as exc:
@@ -185,10 +185,13 @@ def render() -> None:
             display_results_dashboard(st.session_state["scorer_analysis"])
         return
 
-    access_token = st.session_state.get("access_token")
-    if not access_token:
-        st.warning("⚠️ Sign in from the sidebar to analyze a resume.")
-        return
+    if not st.session_state.get('access_token'):
+        st.info(
+            'Guest mode: analyze without an account and download your results. '
+            'Results stay in this session and are not saved to account history. '
+            'Sign in to save future analyses. Guest usage limits apply.'
+        )
+        st.caption('Resume and job-description text are sent to Groq for analysis.')
 
     _, mid, _ = st.columns([1, 2, 1])
     with mid:
@@ -213,9 +216,9 @@ def render() -> None:
 
     try:
         with st.spinner("Analyzing your resume... this can take 10–30 seconds."):
-            analysis = api_client.analyze_resume(
+            analysis = guest_session.call_as_visitor(
+                api_client.analyze_resume,
                 resume_file=resume_file,
-                access_token=access_token,
                 job_description=job_description,
             )
     except requests.RequestException as exc:

@@ -35,6 +35,7 @@ def render():
     # Call-to-Action Button
     col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
+        st.caption('No account needed. Analyze as a guest or sign in to save future results.')
         if st.button("🚀 Start Analyzing Your Resume", use_container_width=True, type="primary"):
             st.session_state.current_view = 'scorer'
             st.rerun()
@@ -69,7 +70,7 @@ def render():
         st.markdown("""
         ### 🔒 How Your Data Is Used
         Resume text and optional job descriptions are sent to Groq for structured extraction.
-        Analysis results are saved to your Supabase account.
+        Guest results stay in your current session. Signed-in analyses are saved to your Supabase account.
         """)
     
     st.markdown("---")

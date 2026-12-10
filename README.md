@@ -7,7 +7,50 @@ A web app that scores resumes using a configurable rubric and compares them with
 1. Upload a resume (PDF / DOCX) and optionally paste a job description.
 2. The backend parses the resume, extracts skills and experience, and compares them to the JD using semantic similarity.
 3. You get a rubric score, a category breakdown (formatting, keywords, content, skill evidence, ATS compatibility), and rule-based suggestions. The score does not predict an employer's screening decision.
-4. Past analyses are saved to your account so you can revisit them.
+4. Analyze and export reports as a guest without signing up. Sign in to save future analyses to your account.
+
+## Guest access
+
+Visitors can analyze PDF/DOCX resumes, compare job descriptions, and download PDF
+or text reports without signing in. The frontend requests a temporary UUID guest
+ID and a server-signed token from `POST /api/v1/guest-session` on the first
+analysis or PDF request. It keeps these credentials in Streamlit session state
+and sends the token in `X-Guest-Token`. The backend verifies it before expensive
+processing. Guest IDs are separate from Supabase account IDs and never grant
+access to account history.
+
+Guest results remain in the current Streamlit session and are not saved to
+Supabase. Refreshing the browser starts a new Streamlit session; download reports
+before leaving. Resume and job-description text still go to Groq for extraction.
+Signing in saves subsequent analyses as usual; earlier guest results are not
+automatically transferred into account history.
+
+Guest tokens expire after one hour. A backend restart changes the in-memory
+signing key; the frontend automatically starts a new guest session and retries
+once if the old token is rejected before processing. Guest credentials never
+replace invalid account credentials: a supplied account token must validate.
+History reads, deletions, and saved-report downloads always require account auth.
+
+Default rolling limits are 5 analysis attempts and 10 PDF attempts per guest per
+hour, plus 30 guest analyses and 100 guest PDFs per hour across the backend.
+Issuing guest sessions is limited to 30 per minute across the backend. New guest
+IDs cannot bypass the shared limits. Rate-limited requests return HTTP 429 with
+`Retry-After`; signed-in users retain the existing processing limits.
+
+Optional backend environment variables (no new secrets or database changes):
+
+| Setting | Default |
+| --- | ---: |
+| `GUEST_ANALYSES_PER_HOUR` | 5 |
+| `GUEST_PDFS_PER_HOUR` | 10 |
+| `GUEST_GLOBAL_ANALYSES_PER_HOUR` | 30 |
+| `GUEST_GLOBAL_PDFS_PER_HOUR` | 100 |
+| `GUEST_SESSIONS_PER_MINUTE` | 30 |
+
+Quotas and signing keys are process-local and reset on restart. Keep the existing
+single-worker deployment; a multi-worker or multi-instance deployment would need
+a shared signing key and shared quota storage. The existing Dockerfile and
+Streamlit entrypoint include guest mode automatically when redeployed.
 
 ## Tech stack
 

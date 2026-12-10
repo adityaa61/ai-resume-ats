@@ -5,6 +5,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from backend.api.auth import get_current_user
+from backend.api.guest import Visitor, analysis_visitor, guest_sessions, pdf_visitor
 from backend.models.schemas import AnalysisResponse, ComponentScores, JDComparison, SkillValidationDetails, IssueDetail
 from backend.core.config import MAX_FILE_SIZE_BYTES, MAX_JOB_DESCRIPTION_CHARS, MAX_REPORT_JSON_CHARS
 from backend.core.limits import processing_slot
@@ -18,12 +19,18 @@ def _clean(text: str) -> str:
         text = text.lstrip(prefix)
     return text.strip()
 
-@router.post('/analyze-resume', response_model=AnalysisResponse, dependencies=[Depends(processing_slot)])
+@router.post('/guest-session')
+async def create_guest_session(request: Request):
+    return JSONResponse(guest_sessions(request).issue(), headers={'Cache-Control': 'no-store'})
+
+
+@router.post('/analyze-resume', response_model=AnalysisResponse,
+             dependencies=[Depends(analysis_visitor), Depends(processing_slot)])
 async def analyze_resume(
     request: Request,
     resume: UploadFile = File(..., description='Resume file — PDF or DOCX, max 5 MB'),
     job_description: str = Form('', description='Job description text (optional)'),
-    user_id: str = Depends(get_current_user),
+    visitor: Visitor = Depends(analysis_visitor),
 ):
     nlp      = request.app.state.nlp
     embedder = request.app.state.embedder
@@ -107,14 +114,15 @@ async def analyze_resume(
     )
 
 
-    try:
-        from backend.database.supabase_db import save_analysis
-        saved_id = await save_analysis(user_id, filename, {**result, **response.model_dump()})
-        if not saved_id:
+    if visitor.user_id:
+        try:
+            from backend.database.supabase_db import save_analysis
+            saved_id = await save_analysis(visitor.user_id, filename, {**result, **response.model_dump()})
+            if not saved_id:
+                response.warnings.append('The analysis completed, but it could not be saved to your history.')
+        except Exception as exc:
+            logger.warning(f'History save failed (non-blocking): {exc}')
             response.warnings.append('The analysis completed, but it could not be saved to your history.')
-    except Exception as exc:
-        logger.warning(f'History save failed (non-blocking): {exc}')
-        response.warnings.append('The analysis completed, but it could not be saved to your history.')
 
     return response
 
@@ -163,10 +171,10 @@ async def delete_history_entry(
         raise HTTPException(status_code=500, detail=f'Could not delete: {exc}')
     
 
-@router.post('/generate-pdf', dependencies=[Depends(processing_slot)])
+@router.post('/generate-pdf', dependencies=[Depends(pdf_visitor), Depends(processing_slot)])
 async def generate_pdf(
     data: AnalysisResponse,
-    user_id: str = Depends(get_current_user),
+    visitor: Visitor = Depends(pdf_visitor),
 ):
     if len(data.model_dump_json()) > MAX_REPORT_JSON_CHARS:
         raise HTTPException(422, detail='The report is too large to export. Please reduce its content.')

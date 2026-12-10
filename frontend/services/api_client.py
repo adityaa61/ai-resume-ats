@@ -13,8 +13,18 @@ def _backend_url() -> str:
     ).rstrip('/')
 
 
-def _auth_headers(access_token: str) -> Dict[str, str]:
-    return {"Authorization": f"Bearer {access_token}"}
+def _auth_headers(access_token: str | None, guest_token: str | None = None) -> Dict[str, str]:
+    if access_token:
+        return {"Authorization": f"Bearer {access_token}"}
+    if guest_token:
+        return {"X-Guest-Token": guest_token}
+    return {}
+
+
+def create_guest_session() -> Dict[str, Any]:
+    response = requests.post(f"{_backend_url()}/api/v1/guest-session", timeout=60)
+    response.raise_for_status()
+    return response.json()
 
 
 def health_check() -> Dict[str, Any]:
@@ -25,8 +35,9 @@ def health_check() -> Dict[str, Any]:
 
 def analyze_resume(
     resume_file,
-    access_token: str,
+    access_token: str | None = None,
     job_description: str = "",
+    guest_token: str | None = None,
 ) -> Dict[str, Any]:
     files = {
         "resume": (resume_file.name, resume_file.getvalue(), resume_file.type),
@@ -36,7 +47,7 @@ def analyze_resume(
         f"{_backend_url()}/api/v1/analyze-resume",
         files=files,
         data=data,
-        headers=_auth_headers(access_token),
+        headers=_auth_headers(access_token, guest_token),
         timeout=180,
     )
     response.raise_for_status()
@@ -62,11 +73,12 @@ def delete_history_entry(analysis_id: str, access_token: str) -> None:
     response.raise_for_status()
 
 
-def generate_pdf(analysis_data: Dict[str, Any], access_token: str) -> bytes:
+def generate_pdf(analysis_data: Dict[str, Any], access_token: str | None = None,
+                 guest_token: str | None = None) -> bytes:
     response = requests.post(
         f"{_backend_url()}/api/v1/generate-pdf",
         json=analysis_data,
-        headers=_auth_headers(access_token),
+        headers=_auth_headers(access_token, guest_token),
         timeout=60,
     )
     response.raise_for_status()

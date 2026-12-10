@@ -36,10 +36,8 @@ def main() -> None:
     from fastapi.testclient import TestClient
     import numpy as np
 
-    from backend.api.auth import get_current_user
     from backend.main import app
 
-    app.dependency_overrides[get_current_user] = lambda: 'memory-test-user'
     parsed_resume = {
         'skills': ['Python', 'Data analysis', 'Machine learning', 'JavaScript', 'SQL'],
         'keywords': ['Python', 'SQL'], 'action_verbs': ['Built', 'Analyzed', 'Trained'],
@@ -71,10 +69,13 @@ def main() -> None:
         'backend.services.resume_analyzer.parse_job_description', return_value=parsed_jd,
     ), patch(
         'backend.database.supabase_db.save_analysis', new_callable=AsyncMock, return_value='memory-test',
-    ):
+    ) as save:
         health = client.get('/api/v1/health')
         assert health.status_code == 200, health.text
         assert health.json()['nlp_loaded'] and health.json()['embedder_loaded']
+        session = client.post('/api/v1/guest-session')
+        assert session.status_code == 200, session.text
+        client.headers['X-Guest-Token'] = session.json()['guest_token']
         measurements['startup_peak_mb'] = round(peak_mb(), 1)
         vectors = app.state.embedder.encode([
             'Python developer building APIs and SQL data pipelines.',
@@ -118,6 +119,7 @@ def main() -> None:
             data={'job_description': 'Python developer with SQL and machine learning experience.'},
         )
         assert analysis.status_code == 200, analysis.text
+        save.assert_not_called()
         measurements['analysis_and_pdf_peak_mb'] = round(peak_mb(), 1)
         assert 'torch' not in sys.modules, 'PyTorch was imported into the small runtime'
         assert 'sentence_transformers' not in sys.modules
