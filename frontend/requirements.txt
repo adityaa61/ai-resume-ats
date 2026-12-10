@@ -1,5 +1,6 @@
 # Streamlit Cloud checks the entrypoint directory before the repo root.
 # Keep the backend's NLP, torch and PDF dependencies off this service.
+# Guest-session release 1: force a fresh Cloud build to reload imported views.
 streamlit==1.67.0
 requests==2.34.2
 supabase==2.34.1

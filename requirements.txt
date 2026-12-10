@@ -1,5 +1,6 @@
 # Combined dependencies for local development and the regression suite.
 # Render uses backend/requirements.txt via Docker.
 # Streamlit Cloud discovers frontend/requirements.txt beside its entrypoint.
+# Guest-session release 1: refresh cached Cloud runtimes on this release.
 -r backend/requirements.txt
 -r frontend/requirements.txt
