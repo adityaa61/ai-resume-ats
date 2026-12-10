@@ -44,5 +44,7 @@ tmp/
 Thumbs.db
 Desktop.ini
 LOCAL_SETUP.md
+# Keep this machine's Render Blueprint out of future commits.
+/render.yaml
 CLEANUP_REVIEW.md
 project_report/
